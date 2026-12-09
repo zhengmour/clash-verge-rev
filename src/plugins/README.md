@@ -61,6 +61,21 @@ after `logs` puts the page before Unlock/Settings. Copy
 run `node scripts/generate-i18n-keys.mjs` afterwards, otherwise the typed `t()`
 keys are rejected by `tsc`.
 
+## Windows update channel
+
+The fork's [Traffic release workflow](../../.github/workflows/traffic-release.yml)
+checks upstream stable releases daily. Run it manually with `publish` off to
+build a Windows x64 NSIS installer as an Actions artifact. Publishing uses the
+`TRAFFIC_UPDATER_PUBLIC_KEY` repository variable and the matching
+`TRAFFIC_UPDATER_PRIVATE_KEY` secret. Set `TRAFFIC_UPDATER_KEY_PASSWORD` when
+the private key is encrypted.
+
+Install the first signed Traffic build in place over the previous Traffic build.
+It uses the same app identifier and local history key. Later updates are
+available through Clash Verge's in-app update check. Use the installer from
+[this fork's releases](https://github.com/zhengmour/clash-verge-rev/releases)
+to enroll an existing installation in the Traffic update channel.
+
 ## Remove
 
 Delete `src/plugins`, `src/locales/*/traffic.json`, the four lines above and the

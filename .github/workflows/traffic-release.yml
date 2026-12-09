@@ -1,0 +1,200 @@
+name: Traffic Windows Stable Release
+
+on:
+  schedule:
+    - cron: '23 6 * * *'
+  pull_request:
+    paths:
+      - .github/workflows/traffic-release.yml
+      - scripts/install-traffic-plugin.mjs
+      - src/plugins/**
+      - src/locales/**/traffic.json
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish to the Traffic update channel
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: traffic-windows-stable
+  cancel-in-progress: false
+
+jobs:
+  select:
+    if: github.repository == 'zhengmour/clash-verge-rev'
+    runs-on: ubuntu-latest
+    outputs:
+      upstream: ${{ steps.version.outputs.upstream }}
+      tag: ${{ steps.version.outputs.tag }}
+      publish: ${{ steps.version.outputs.publish }}
+      build: ${{ steps.version.outputs.build }}
+    steps:
+      - name: Select upstream stable version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH: ${{ github.ref == 'refs/heads/dev' && (github.event_name == 'schedule' || inputs.publish) }}
+        run: |
+          upstream=$(gh api repos/clash-verge-rev/clash-verge-rev/releases/latest \
+            --jq 'select(.draft == false and .prerelease == false) | .tag_name')
+          [[ $upstream =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="$upstream-traffic"
+          build=true
+          if [[ $PUBLISH == true ]] && gh release view "$tag" --repo "$GITHUB_REPOSITORY" \
+            --json isDraft --jq .isDraft | grep -Fx false; then
+            build=false
+          fi
+          {
+            echo "upstream=$upstream"
+            echo "tag=$tag"
+            echo "publish=$PUBLISH"
+            echo "build=$build"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: select
+    if: needs.select.outputs.build == 'true'
+    runs-on: windows-latest
+    env:
+      HUSKY: 0
+      NODE_OPTIONS: --max_old_space_size=4096
+      UPSTREAM: ${{ needs.select.outputs.upstream }}
+      PUBLISH: ${{ needs.select.outputs.publish }}
+      TRAFFIC_UPDATER_PUBLIC_KEY: ${{ vars.TRAFFIC_UPDATER_PUBLIC_KEY }}
+    outputs:
+      upstream_commit: ${{ steps.source.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/checkout@v7
+        with:
+          repository: clash-verge-rev/clash-verge-rev
+          ref: refs/tags/${{ needs.select.outputs.upstream }}
+          path: upstream
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Configure Traffic and the updater
+        id: source
+        shell: pwsh
+        run: |
+          node scripts/install-traffic-plugin.mjs --target upstream
+          if ($LASTEXITCODE -ne 0) { throw 'Traffic injection failed' }
+          $path = 'upstream/src-tauri/tauri.conf.json'
+          $config = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -AsHashtable
+          if ("v$($config.version)" -cne $env:UPSTREAM) { throw 'Tauri version differs from upstream tag' }
+          $config.bundle.createUpdaterArtifacts = $env:PUBLISH -eq 'true'
+          if ($env:PUBLISH -eq 'true') {
+            if (!$env:TRAFFIC_UPDATER_PUBLIC_KEY) { throw 'Set TRAFFIC_UPDATER_PUBLIC_KEY in repository variables' }
+            $config.plugins.updater.pubkey = $env:TRAFFIC_UPDATER_PUBLIC_KEY.Trim()
+          }
+          $config.plugins.updater.endpoints = @("https://github.com/$env:GITHUB_REPOSITORY/releases/latest/download/traffic-update.json")
+          $config | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $path -Encoding utf8
+          "commit=$(git -C upstream rev-parse HEAD)" >> $env:GITHUB_OUTPUT
+
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: upstream/package.json
+          run_install: false
+
+      - name: Install Windows build dependencies
+        working-directory: upstream
+        shell: pwsh
+        run: |
+          rustup show active-toolchain
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustup target add x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm install --frozen-lockfile
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm run prebuild x86_64-pc-windows-msvc
+
+      - name: Build Windows installer
+        working-directory: upstream
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ needs.select.outputs.publish == 'true' && secrets.TRAFFIC_UPDATER_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ needs.select.outputs.publish == 'true' && secrets.TRAFFIC_UPDATER_KEY_PASSWORD || '' }}
+        shell: pwsh
+        run: |
+          if ($env:PUBLISH -eq 'true' -and !$env:TAURI_SIGNING_PRIVATE_KEY) { throw 'Set TRAFFIC_UPDATER_PRIVATE_KEY in repository secrets' }
+          pnpm exec tauri build --target x86_64-pc-windows-msvc --bundles nsis
+
+      - name: Collect installer and update feed
+        env:
+          RELEASE_TAG: ${{ needs.select.outputs.tag }}
+        shell: pwsh
+        run: |
+          $installers = @(Get-ChildItem 'upstream/target/x86_64-pc-windows-msvc/release/bundle/nsis' -Filter '*-setup.exe')
+          if ($installers.Count -ne 1) { throw 'Expected one Windows x64 NSIS installer' }
+          $installer = $installers[0]
+          $version = $env:UPSTREAM.Substring(1)
+          $asset = "Clash.Verge.$version.Traffic.x64-setup.exe"
+          New-Item -ItemType Directory release | Out-Null
+          Copy-Item -LiteralPath $installer.FullName -Destination "release/$asset"
+          if ($env:PUBLISH -eq 'true') {
+            $signature = (Get-Content -LiteralPath "$($installer.FullName).sig" -Raw).Trim()
+            # Tauri wraps minisign text in base64. Both records contain the key ID after the 2-byte algorithm.
+            $publicText = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:TRAFFIC_UPDATER_PUBLIC_KEY.Trim()))
+            $signatureText = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($signature))
+            $publicRecord = [Convert]::FromBase64String($publicText.Split([char]10)[1].Trim())
+            $signatureRecord = [Convert]::FromBase64String($signatureText.Split([char]10)[1].Trim())
+            if ([Convert]::ToHexString($publicRecord[2..9]) -cne [Convert]::ToHexString($signatureRecord[2..9])) {
+              throw 'Installer signature does not match the updater public key'
+            }
+            Copy-Item -LiteralPath "$($installer.FullName).sig" -Destination "release/$asset.sig"
+            @{
+              version = $version
+              notes = "Clash Verge Rev $env:UPSTREAM with the Traffic sidebar page."
+              platforms = @{
+                'windows-x86_64' = @{
+                  url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:RELEASE_TAG/$asset"
+                  signature = $signature
+                }
+              }
+            } | ConvertTo-Json -Depth 5 | Set-Content release/traffic-update.json -Encoding utf8
+          }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: traffic-windows-x64
+          path: release/
+          if-no-files-found: error
+
+  publish:
+    needs: [select, build]
+    if: needs.select.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: traffic-windows-x64
+          path: release
+
+      - name: Publish the installer and update feed together
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM: ${{ needs.select.outputs.upstream }}
+          UPSTREAM_COMMIT: ${{ needs.build.outputs.upstream_commit }}
+          RELEASE_TAG: ${{ needs.select.outputs.tag }}
+        run: |
+          test -s release/traffic-update.json
+          if draft=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft); then
+            if [[ $draft == false ]]; then exit 0; fi
+          else
+            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft \
+              --target "$GITHUB_SHA" --title "Clash Verge Rev $UPSTREAM with Traffic" \
+              --notes "Windows x64 build of clash-verge-rev/clash-verge-rev@$UPSTREAM_COMMIT with the Traffic sidebar page. See #1."
+          fi
+          gh release upload "$RELEASE_TAG" release/* --repo "$GITHUB_REPOSITORY" --clobber
+          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest

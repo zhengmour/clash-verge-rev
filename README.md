@@ -52,24 +52,23 @@ A Clash Meta GUI based on <a href="https://github.com/tauri-apps/tauri">Tauri</a
 
 请到本仓库的发布页面下载对应的安装包：[Release page](https://github.com/zhengmour/clash-verge-rev/releases)<br>
 Go to the [Release page](https://github.com/zhengmour/clash-verge-rev/releases) to download the corresponding installation package<br>
-本分支当前只发布 Windows x64 构建，每个版本提供两个文件（This branch publishes Windows x64 builds only, two files per release）：
+本分支当前只发布 Windows x64 构建（This fork publishes Windows x64 builds）：
 
 | 文件                           | 说明                                                             |
 | ------------------------------ | ---------------------------------------------------------------- |
 | `Clash.Verge_*_x64-setup.exe`  | NSIS 安装包，创建开始菜单/桌面快捷方式，可安装系统服务             |
-| `clash-verge.exe`              | 免安装的可执行文件，解压后直接运行，不写入卸载信息                 |
 
 Supports Windows (x64/x86), Linux (x64/arm64) and macOS 11+ (intel/apple) when built from source.
 源码支持 Windows (x64/x86)、Linux (x64/arm64) 和 macOS 11+ (intel/apple)。
 
 #### 我应当怎样选择发行版
 
-本分支只提供手动构建的版本，没有 Alpha / AutoBuild 通道；上游的稳定版、Alpha 和 AutoBuild 请到
+本分支的 Windows x64 Traffic 更新通道跟进上游稳定版。首次安装带该更新通道的版本后，可在应用内检查更新。上游的稳定版、Alpha 和 AutoBuild 请到
 [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev/releases) 获取。
 
 | 版本            | 特征                                   | 链接                                                                            |
 | :-------------- | :------------------------------------- | :------------------------------------------------------------------------------ |
-| Traffic 构建    | 上游最新 `dev` 加内置 Traffic 页面。   | [Release](https://github.com/zhengmour/clash-verge-rev/releases)                 |
+| Traffic 构建    | 上游稳定版加内置 Traffic 页面。   | [Release](https://github.com/zhengmour/clash-verge-rev/releases)                 |
 
 #### 安装说明和常见问题，请到 [文档页](https://clash-verge-rev.github.io/) 查看
 
