@@ -49,7 +49,8 @@ jobs:
           app_version="${upstream#v}"
           if [[ $upstream == v2.5.10 ]]; then
             tag="$tag.1"
-            app_version="$app_version+traffic.1"
+            # Existing clients ignore SemVer build metadata. Leave room for upstream v2.5.11.
+            app_version="2.5.11-traffic.1"
           fi
           build=true
           if [[ $PUBLISH == true ]] && gh release view "$tag" --repo "$GITHUB_REPOSITORY" \
@@ -107,6 +108,20 @@ jobs:
           if ($env:PUBLISH -eq 'true') {
             if (!$env:TRAFFIC_UPDATER_PUBLIC_KEY) { throw 'Set TRAFFIC_UPDATER_PUBLIC_KEY in repository variables' }
             $config.plugins.updater.pubkey = $env:TRAFFIC_UPDATER_PUBLIC_KEY.Trim()
+          }
+          if ($env:APP_VERSION -ne $env:UPSTREAM.Substring(1)) {
+            $package = 'upstream/package.json'
+            $metadata = Get-Content -LiteralPath $package -Raw | ConvertFrom-Json -AsHashtable
+            $metadata.version = $env:APP_VERSION
+            $metadata | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $package -Encoding utf8
+
+            $cargo = 'upstream/src-tauri/Cargo.toml'
+            $manifest = Get-Content -LiteralPath $cargo -Raw
+            $pattern = '(?m)^version = "' + [regex]::Escape($env:UPSTREAM.Substring(1)) + '"$'
+            $matcher = [regex]::new($pattern)
+            if (!$matcher.IsMatch($manifest)) { throw 'Rust package version differs from upstream tag' }
+            $manifest = $matcher.Replace($manifest, ('version = "' + $env:APP_VERSION + '"'), 1)
+            Set-Content -LiteralPath $cargo -Value $manifest -Encoding utf8 -NoNewline
           }
           $config.plugins.updater.endpoints = @("https://github.com/$env:GITHUB_REPOSITORY/releases/latest/download/traffic-update.json")
           $config | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $path -Encoding utf8
