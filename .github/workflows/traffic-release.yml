@@ -117,7 +117,7 @@ jobs:
 
             $cargo = 'upstream/src-tauri/Cargo.toml'
             $manifest = Get-Content -LiteralPath $cargo -Raw
-            $pattern = '(?m)^version = "' + [regex]::Escape($env:UPSTREAM.Substring(1)) + '"$'
+            $pattern = '(?m)^version = "' + [regex]::Escape($env:UPSTREAM.Substring(1)) + '"(?=\r?$)'
             $matcher = [regex]::new($pattern)
             if (!$matcher.IsMatch($manifest)) { throw 'Rust package version differs from upstream tag' }
             $manifest = $matcher.Replace($manifest, ('version = "' + $env:APP_VERSION + '"'), 1)
