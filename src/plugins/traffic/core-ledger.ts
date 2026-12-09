@@ -189,17 +189,30 @@ export const coreCounterDelta = (
   }
 }
 
-type Finding = 'largeFlow' | 'spike' | 'sustained'
+type Finding = 'largeFlow' | 'spike' | 'sustained' | 'newDestination'
 const MIB = 1024 * 1024
 
 export const investigateWindows = (windows: Record<string, TrafficWindow>) => {
   const inTime = Object.entries(windows).sort(
     (a, b) => Number(a[0]) - Number(b[0]),
   )
+  const seenEndpoints = new Set<string>()
+  let observedWindows = 0
   return inTime
     .map(([key, window], index) => {
       const reasons: Finding[] = []
       if (!window.gaps) {
+        if (
+          observedWindows >= 6 &&
+          window.flows.some(
+            (flow) =>
+              flow.endpoint &&
+              bytes(flow) >= 64 * MIB &&
+              !seenEndpoints.has(flow.endpoint.toLowerCase()),
+          )
+        )
+          reasons.push('newDestination')
+        observedWindows += 1
         const earlier = inTime.slice(Math.max(0, index - 24), index)
         const baseline = earlier
           .filter(([, previous]) => !previous.gaps)
@@ -226,6 +239,9 @@ export const investigateWindows = (windows: Record<string, TrafficWindow>) => {
           )
         )
           reasons.push('sustained')
+      }
+      for (const flow of window.flows) {
+        if (flow.endpoint) seenEndpoints.add(flow.endpoint.toLowerCase())
       }
       return { key, window, reasons }
     })

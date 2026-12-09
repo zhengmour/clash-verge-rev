@@ -65,7 +65,9 @@
     "noFlow": "此時段沒有可展示的連線取樣。",
     "largeFlow": "單條連線 ≥100 MiB",
     "spike": "超過近期中位數 3 倍",
-    "sustained": "持續 15 分鐘高流量"
+    "sustained": "持續 15 分鐘高流量",
+    "newDestination": "留存記錄中新出現的高流量目標",
+    "client": "來源 {{address}}"
   },
   "interfaces": {
     "title": "網卡觀測",
