@@ -1,3 +1,5 @@
+import type { CoreLedger } from './core-ledger'
+
 export const trafficDimensions = ['process', 'rule', 'proxy', 'host'] as const
 
 export type TrafficDimension = (typeof trafficDimensions)[number]
@@ -21,6 +23,7 @@ type TrafficDay = Partial<
 
 export interface TrafficStore {
   version: 1
+  core?: CoreLedger
   days: Record<string, TrafficDay>
   totals: Record<string, TrafficAmount>
 }

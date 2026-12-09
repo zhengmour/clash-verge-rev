@@ -103,11 +103,6 @@ export const applyTrafficDelta = (
     counter.download += delta.download
     if (isNewConnection) counter.connections += 1
   }
-
-  const totals = store.totals[dayKey] ?? { upload: 0, download: 0 }
-  store.totals[dayKey] = totals
-  totals.upload += delta.upload
-  totals.download += delta.download
 }
 
 export const collectRankedEntries = (

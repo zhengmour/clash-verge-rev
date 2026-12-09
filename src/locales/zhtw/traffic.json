@@ -48,5 +48,37 @@
   "misc": {
     "unknown": "未知",
     "other": "其他"
+  },
+  "investigation": {
+    "title": "異常追查",
+    "history": "統計歷史",
+    "coverage": "代理核心記錄的流量",
+    "proxy": "代理出站",
+    "direct": "直連出站",
+    "unknownRoute": "出站未知",
+    "unattributed": "未歸因流量",
+    "coverageHint": "核心總量包含兩次取樣之間關閉的連線。出站分類僅涵蓋已觀測連線。繞過核心的流量不在此檢視中。",
+    "legacy": "此範圍內有 {{amount}} 採用舊版的連線快照統計口徑。",
+    "peaks": "過去 24 小時流量最大的 5 分鐘時段",
+    "empty": "記錄到新流量後，這裡會顯示時段。",
+    "gap": "採集間斷",
+    "noFlow": "此時段沒有可展示的連線取樣。"
+  },
+  "interfaces": {
+    "title": "網卡觀測",
+    "observed": "選定網卡上的流量",
+    "scope": "與代理核心總量獨立統計。包含鏈路標頭與重傳，下方可查看最近五分鐘。",
+    "adapter": "網卡",
+    "start": "開始",
+    "stop": "停止",
+    "peaks": "最近五分鐘內的高流量秒段",
+    "unavailable": "網卡採集不可用。Windows 上需要相容 WinPcap 模式的 Npcap，以及包含採集元件的 Traffic 安裝包。",
+    "dropped": "採集遺失 {{count}} 個封包。",
+    "direction": {
+      "in": "傳入",
+      "out": "傳出",
+      "local": "本機",
+      "other": "其他"
+    }
   }
 }

@@ -31,6 +31,8 @@ import {
 import { clearTrafficStats, startTrafficCollector } from './collector'
 import { TrafficDailyChart } from './traffic-daily-chart'
 import { TrafficRankList } from './traffic-rank-list'
+import { TrafficInterfaces } from './traffic-interfaces'
+import { TrafficInvestigation } from './traffic-investigation'
 import { TrafficSummary } from './traffic-summary'
 import { trafficDimensions, type TrafficDimension } from './types'
 import { useTrafficSnapshot } from './use-traffic-snapshot'
@@ -48,6 +50,9 @@ const RANGES: TrafficRange[] = ['today', 'week', 'month']
 const TrafficPage = () => {
   const { t } = useTranslation()
   const snapshot = useTrafficSnapshot()
+  const [view, setView] = useState<'history' | 'investigation' | 'interfaces'>(
+    'investigation',
+  )
   const [dimension, setDimension] = useState<TrafficDimension>('process')
   const [range, setRange] = useState<TrafficRange>('today')
   const [match, setMatch] = useState(() => (_: string) => true)
@@ -143,80 +148,104 @@ const TrafficPage = () => {
           overflow: 'hidden',
         }}
       >
-        <TrafficSummary
-          today={today}
-          week={week}
-          month={month}
-          session={snapshot.session}
-        />
-
-        <TrafficDailyChart data={daily} />
-
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          <Tabs
-            value={dimension}
-            onChange={(_, value: TrafficDimension) => setDimension(value)}
-            sx={{
-              minHeight: 34,
-              '& .MuiTab-root': {
-                minHeight: 34,
-                py: 0.25,
-                fontSize: '0.8em',
-                textTransform: 'none',
-              },
-            }}
-          >
-            {trafficDimensions.map((item) => (
-              <Tab
-                key={item}
-                value={item}
-                label={t(`traffic.dimension.${item}`)}
-              />
-            ))}
-          </Tabs>
-          <Box sx={{ flex: 1, minWidth: 0 }}>
-            <BaseSearchBox onSearch={(next) => setMatch(() => next)} />
-          </Box>
-        </Box>
-
-        {filtered.length > 0 ? (
-          <TrafficRankList
-            entries={filtered}
-            total={entries.reduce((sum, entry) => sum + totalOf(entry), 0)}
-            peak={entries.length > 0 ? totalOf(entries[0]) : 0}
+        <Tabs value={view} onChange={(_, next: typeof view) => setView(next)}>
+          <Tab value="investigation" label={t('traffic.investigation.title')} />
+          <Tab value="interfaces" label={t('traffic.interfaces.title')} />
+          <Tab value="history" label={t('traffic.investigation.history')} />
+        </Tabs>
+        {view === 'investigation' ? (
+          <TrafficInvestigation
+            ledger={snapshot.store.core}
+            dayKeys={dayKeys}
+            legacyBytes={Math.max(
+              0,
+              totalOf(collectTotals(snapshot.store, dayKeys)) -
+                dayKeys.reduce((sum, key) => {
+                  const coverage = snapshot.store.core?.days[key]
+                  return sum + (coverage ? totalOf(coverage) : 0)
+                }, 0),
+            )}
           />
+        ) : view === 'interfaces' ? (
+          <TrafficInterfaces />
         ) : (
-          <Box
-            sx={{
-              flex: 1,
-              minHeight: 0,
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 1,
-              color: 'text.secondary',
-            }}
-          >
-            <BarChartRounded sx={{ fontSize: '3em', opacity: 0.4 }} />
-            <Typography sx={{ fontSize: '1.1em' }}>
-              {t('traffic.empty.title')}
-            </Typography>
-            <Typography
-              variant="caption"
-              sx={{ maxWidth: 460, textAlign: 'center' }}
-            >
-              {t('traffic.empty.description')}
-            </Typography>
-            {dimension === 'process' ? (
-              <Typography
-                variant="caption"
-                sx={{ maxWidth: 460, textAlign: 'center', opacity: 0.8 }}
+          <>
+            <TrafficSummary
+              today={today}
+              week={week}
+              month={month}
+              session={snapshot.session}
+            />
+
+            <TrafficDailyChart data={daily} />
+
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+              <Tabs
+                value={dimension}
+                onChange={(_, value: TrafficDimension) => setDimension(value)}
+                sx={{
+                  minHeight: 34,
+                  '& .MuiTab-root': {
+                    minHeight: 34,
+                    py: 0.25,
+                    fontSize: '0.8em',
+                    textTransform: 'none',
+                  },
+                }}
               >
-                {t('traffic.empty.processHint')}
-              </Typography>
-            ) : null}
-          </Box>
+                {trafficDimensions.map((item) => (
+                  <Tab
+                    key={item}
+                    value={item}
+                    label={t(`traffic.dimension.${item}`)}
+                  />
+                ))}
+              </Tabs>
+              <Box sx={{ flex: 1, minWidth: 0 }}>
+                <BaseSearchBox onSearch={(next) => setMatch(() => next)} />
+              </Box>
+            </Box>
+
+            {filtered.length > 0 ? (
+              <TrafficRankList
+                entries={filtered}
+                total={entries.reduce((sum, entry) => sum + totalOf(entry), 0)}
+                peak={entries.length > 0 ? totalOf(entries[0]) : 0}
+              />
+            ) : (
+              <Box
+                sx={{
+                  flex: 1,
+                  minHeight: 0,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 1,
+                  color: 'text.secondary',
+                }}
+              >
+                <BarChartRounded sx={{ fontSize: '3em', opacity: 0.4 }} />
+                <Typography sx={{ fontSize: '1.1em' }}>
+                  {t('traffic.empty.title')}
+                </Typography>
+                <Typography
+                  variant="caption"
+                  sx={{ maxWidth: 460, textAlign: 'center' }}
+                >
+                  {t('traffic.empty.description')}
+                </Typography>
+                {dimension === 'process' ? (
+                  <Typography
+                    variant="caption"
+                    sx={{ maxWidth: 460, textAlign: 'center', opacity: 0.8 }}
+                  >
+                    {t('traffic.empty.processHint')}
+                  </Typography>
+                ) : null}
+              </Box>
+            )}
+          </>
         )}
       </Box>
 
