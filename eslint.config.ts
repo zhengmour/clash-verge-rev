@@ -257,6 +257,10 @@ export default defineConfig([
     rules: ipcBoundaryRules({ allowCommands: true }),
   },
   {
+    files: ['src/services/traffic-capture.ts'],
+    rules: ipcBoundaryRules({ allowInvoke: true }),
+  },
+  {
     files: ['src/services/bindings.ts'],
     rules: ipcBoundaryRules({ allowCommands: true, allowInvoke: true }),
   },

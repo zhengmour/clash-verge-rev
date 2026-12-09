@@ -1,5 +1,12 @@
 import { recentDayKeys, totalOf } from './aggregate'
 import {
+  emptyLedger,
+  emptyCoverage,
+  pruneWindows,
+  type CoreCoverage,
+  type FlowEvidence,
+} from './core-ledger'
+import {
   TRAFFIC_OTHER_KEY,
   trafficDimensions,
   type TrafficCounter,
@@ -55,6 +62,43 @@ const sanitizeDay = (raw: unknown): TrafficStore['days'][string] | null => {
   return day
 }
 
+const sanitizeCoverage = (value: object): CoreCoverage => {
+  const result = emptyCoverage()
+  const raw = value as Record<string, unknown>
+  for (const key of Object.keys(result) as (keyof CoreCoverage)[]) {
+    result[key] = Math.max(0, toFiniteNumber(raw[key]))
+  }
+  return result
+}
+
+const sanitizeFlow = (raw: unknown): FlowEvidence[] => {
+  if (!raw || typeof raw !== 'object') return []
+  const flow = raw as Partial<FlowEvidence>
+  if (typeof flow.id !== 'string') return []
+  const text = (value: unknown) =>
+    typeof value === 'string' ? value.slice(0, 255) : ''
+  return [
+    {
+      id: text(flow.id),
+      upload: Math.max(0, toFiniteNumber(flow.upload)),
+      download: Math.max(0, toFiniteNumber(flow.download)),
+      endpoint: text(flow.endpoint),
+      sourceAddress: text(flow.sourceAddress) || undefined,
+      sourcePort: toFiniteNumber(flow.sourcePort) || undefined,
+      destinationAddress: text(flow.destinationAddress) || undefined,
+      destinationPort: toFiniteNumber(flow.destinationPort) || undefined,
+      network: text(flow.network) || undefined,
+      process: text(flow.process),
+      rule: text(flow.rule),
+      chain: Array.isArray(flow.chain) ? flow.chain.slice(0, 12).map(text) : [],
+      route:
+        flow.route === 'direct' || flow.route === 'proxy'
+          ? flow.route
+          : 'unknown',
+    },
+  ]
+}
+
 const sanitizeStore = (raw: unknown): TrafficStore => {
   if (!raw || typeof raw !== 'object') return createEmptyTrafficStore()
   const source = raw as Record<string, unknown>
@@ -80,13 +124,45 @@ const sanitizeStore = (raw: unknown): TrafficStore => {
     }
   }
 
+  if (source.core && typeof source.core === 'object') {
+    const core = source.core as Record<string, unknown>
+    const ledger = emptyLedger()
+    if (core.days && typeof core.days === 'object') {
+      for (const [key, value] of Object.entries(core.days)) {
+        if (
+          /^\d{4}-\d{2}-\d{2}$/.test(key) &&
+          value &&
+          typeof value === 'object'
+        ) {
+          ledger.days[key] = sanitizeCoverage(value)
+        }
+      }
+    }
+    if (core.windows && typeof core.windows === 'object') {
+      for (const [key, value] of Object.entries(core.windows)) {
+        if (
+          !/^\d{13}$/.test(key) ||
+          Number(key) > Date.now() ||
+          !value ||
+          typeof value !== 'object'
+        )
+          continue
+        const flows = Array.isArray(value.flows)
+          ? value.flows.slice(0, 8).flatMap(sanitizeFlow)
+          : []
+        ledger.windows[key] = { ...sanitizeCoverage(value), flows }
+      }
+    }
+    store.core = ledger
+  }
+
   return store
 }
 
 const foldDimension = (
   entries: Record<string, TrafficCounter>,
 ): Record<string, TrafficCounter> => {
-  const keys = Object.keys(entries)
+  const keys = Object.keys(entries).filter((key) => key !== TRAFFIC_OTHER_KEY)
   if (keys.length <= MAX_ENTRIES_PER_DIMENSION) return entries
 
   const ranked = keys
@@ -94,7 +170,9 @@ const foldDimension = (
     .sort((left, right) => totalOf(right.counter) - totalOf(left.counter))
 
   const kept: Record<string, TrafficCounter> = {}
-  const other: TrafficCounter = { upload: 0, download: 0, connections: 0 }
+  const other: TrafficCounter = entries[TRAFFIC_OTHER_KEY]
+    ? { ...entries[TRAFFIC_OTHER_KEY] }
+    : { upload: 0, download: 0, connections: 0 }
 
   for (const [index, item] of ranked.entries()) {
     if (index < MAX_ENTRIES_PER_DIMENSION) {
@@ -104,13 +182,6 @@ const foldDimension = (
     other.upload += item.counter.upload
     other.download += item.counter.download
     other.connections += item.counter.connections
-  }
-
-  const previous = entries[TRAFFIC_OTHER_KEY]
-  if (previous) {
-    other.upload += previous.upload
-    other.download += previous.download
-    other.connections += previous.connections
   }
 
   kept[TRAFFIC_OTHER_KEY] = other
@@ -132,6 +203,13 @@ const pruneTrafficStore = (
   }
   for (const dayKey of Object.keys(store.totals)) {
     if (!keep.has(dayKey)) delete store.totals[dayKey]
+  }
+
+  if (store.core) {
+    for (const dayKey of Object.keys(store.core.days)) {
+      if (!keep.has(dayKey)) delete store.core.days[dayKey]
+    }
+    pruneWindows(store.core)
   }
 
   for (const [dayKey, day] of Object.entries(store.days)) {

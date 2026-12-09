@@ -389,8 +389,18 @@ const regenerateI18nKeys = () => {
   return result.status === 0 ? 'regenerated' : `failed (${result.status})`
 }
 
+const copyCaptureService = async () => {
+  const relative = path.join('src', 'services', 'traffic-capture.ts')
+  if (SAME_CHECKOUT || CHECK_ONLY) return
+  await fs.copyFile(
+    path.join(SOURCE_ROOT, relative),
+    path.join(TARGET_ROOT, relative),
+  )
+}
+
 const main = async () => {
   const plugin = await copyPlugin()
+  await copyCaptureService()
   const locales = await copyLocales()
   const installer = await copyInstaller()
   const patches = await runPatches()

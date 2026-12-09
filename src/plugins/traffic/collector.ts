@@ -1,13 +1,27 @@
 import { MihomoWebSocket } from 'tauri-plugin-mihomo-api'
 
+import { getProxyView } from '@/services/cmds'
+
 import { applyTrafficDelta, toDayKey } from './aggregate'
+import {
+  coreCounterDelta,
+  emptyLedger,
+  getFlowEvidence,
+  recordCoreWindow,
+  type FlowEvidence,
+} from './core-ledger'
 import {
   clearTrafficStorage,
   createEmptyTrafficStore,
   loadTrafficStore,
   saveTrafficStore,
 } from './storage'
-import type { TrafficSession, TrafficSnapshot, TrafficStore } from './types'
+import type {
+  TrafficAmount,
+  TrafficSession,
+  TrafficSnapshot,
+  TrafficStore,
+} from './types'
 
 const SAMPLE_THROTTLE_MS = 1_000
 const NOTIFY_THROTTLE_MS = 500
@@ -15,6 +29,7 @@ const PERSIST_DEBOUNCE_MS = 5_000
 const RECONNECT_DELAY_MS = 2_000
 const WATCHDOG_INTERVAL_MS = 20_000
 const STALE_SOCKET_MS = 45_000
+const OUTBOUND_TYPES_INTERVAL_MS = 30_000
 
 interface SeenConnection {
   upload: number
@@ -37,6 +52,10 @@ const listeners = new Set<() => void>()
 
 let lastSeen = new Map<string, SeenConnection>()
 let lastSampleAt = 0
+let lastTotals: TrafficAmount | undefined
+let streamInterrupted = false
+let outboundTypes = new Map<string, string>()
+let outboundTypesRequestedAt = 0
 let connectedAt = 0
 let pendingPayload: string | null = null
 let sampleTimer: ReturnType<typeof setTimeout> | null = null
@@ -97,6 +116,24 @@ const handlePageHide = () => {
   flushPersist()
 }
 
+const refreshOutboundTypes = (now: number) => {
+  if (now - outboundTypesRequestedAt < OUTBOUND_TYPES_INTERVAL_MS) return
+  outboundTypesRequestedAt = now
+
+  void getProxyView()
+    .then((view) => {
+      const types = new Map<string, string>()
+      for (const { name, type } of Object.values(view.records)) {
+        if (types.has(name) && types.get(name) !== type) types.set(name, '')
+        else types.set(name, type)
+      }
+      outboundTypes = types
+    })
+    .catch(() => {
+      outboundTypes = new Map()
+    })
+}
+
 const processPayload = (raw: string) => {
   let payload: IConnections
   try {
@@ -106,11 +143,21 @@ const processPayload = (raw: string) => {
     return
   }
 
+  const now = Date.now()
+  const totals = {
+    upload: payload.uploadTotal,
+    download: payload.downloadTotal,
+  }
+  if (!Number.isFinite(totals.upload) || !Number.isFinite(totals.download))
+    return
+
   const connections = payload.connections ?? []
-  const dayKey = toDayKey()
+  const dayKey = toDayKey(new Date(now))
+  const previousTotals = lastTotals
+  refreshOutboundTypes(now)
+  const { delta: coreDelta, reset } = coreCounterDelta(previousTotals, totals)
   const nextSeen = new Map<string, SeenConnection>()
-  let uploadDelta = 0
-  let downloadDelta = 0
+  const flows: FlowEvidence[] = []
 
   for (const connection of connections) {
     if (!connection?.id) continue
@@ -119,32 +166,56 @@ const processPayload = (raw: string) => {
     const download = connection.download ?? 0
     const previous = lastSeen.get(connection.id)
     nextSeen.set(connection.id, { upload, download })
+    if (!previousTotals || reset) continue
 
-    const deltaUpload = Math.max(0, upload - (previous?.upload ?? 0))
-    const deltaDownload = Math.max(0, download - (previous?.download ?? 0))
+    // An existing connection that reappears after a gap carries pre-gap bytes.
+    const beganSinceLastSample = Date.parse(connection.start) >= lastSampleAt
+    if (
+      !previous &&
+      (streamInterrupted || now - lastSampleAt > 5 * SAMPLE_THROTTLE_MS) &&
+      !beganSinceLastSample
+    )
+      continue
 
-    // Idle connections are still tracked so their first byte is not lost.
-    if (!previous || deltaUpload > 0 || deltaDownload > 0) {
-      applyTrafficDelta(
-        store,
+    const delta = {
+      upload: Math.max(0, upload - (previous?.upload ?? 0)),
+      download: Math.max(0, download - (previous?.download ?? 0)),
+    }
+    if (delta.upload === 0 && delta.download === 0) continue
+
+    applyTrafficDelta(store, dayKey, connection, delta, !previous)
+    flows.push(getFlowEvidence(connection, delta, outboundTypes))
+  }
+
+  const delta = coreDelta
+
+  if (previousTotals) {
+    const gap =
+      reset || streamInterrupted || now - lastSampleAt > 5 * SAMPLE_THROTTLE_MS
+    if (delta.upload || delta.download || flows.length || gap) {
+      const day = (store.totals[dayKey] ??= { upload: 0, download: 0 })
+      day.upload += delta.upload
+      day.download += delta.download
+      recordCoreWindow(
+        (store.core ??= emptyLedger()),
         dayKey,
-        connection,
-        { upload: deltaUpload, download: deltaDownload },
-        !previous,
+        now,
+        delta,
+        flows,
+        gap,
       )
     }
-
-    uploadDelta += deltaUpload
-    downloadDelta += deltaDownload
   }
 
   lastSeen = nextSeen
-  lastSampleAt = Date.now()
+  lastTotals = totals
+  lastSampleAt = now
+  streamInterrupted = false
 
   session = {
     ...session,
-    upload: session.upload + uploadDelta,
-    download: session.download + downloadDelta,
+    upload: session.upload + delta.upload,
+    download: session.download + delta.download,
     activeConnections: connections.length,
   }
 
@@ -203,6 +274,9 @@ const closeSocket = async () => {
 }
 
 const reconnect = async () => {
+  streamInterrupted = true
+  outboundTypesRequestedAt = 0
+  outboundTypes.clear()
   await closeSocket()
   session = { ...session, online: false, activeConnections: 0 }
   publish(true)
@@ -273,6 +347,8 @@ export const startTrafficCollector = () => {
 export const stopTrafficCollector = () => {
   if (!started) return
   started = false
+  lastTotals = undefined
+  lastSeen.clear()
 
   window.removeEventListener('pagehide', handlePageHide)
 
@@ -295,6 +371,8 @@ export const stopTrafficCollector = () => {
 }
 
 export const clearTrafficStats = () => {
+  lastTotals = undefined
+  lastSeen.clear()
   store = createEmptyTrafficStore()
   session = { ...session, upload: 0, download: 0 }
   clearTrafficStorage()

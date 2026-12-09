@@ -7,6 +7,8 @@ on:
     paths:
       - .github/workflows/traffic-release.yml
       - scripts/install-traffic-plugin.mjs
+      - scripts/configure-traffic-capture.mjs
+      - tools/traffic-capture/**
       - src/plugins/**
       - src/locales/**/traffic.json
   workflow_dispatch:
@@ -30,6 +32,7 @@ jobs:
     outputs:
       upstream: ${{ steps.version.outputs.upstream }}
       tag: ${{ steps.version.outputs.tag }}
+      app_version: ${{ steps.version.outputs.app_version }}
       publish: ${{ steps.version.outputs.publish }}
       build: ${{ steps.version.outputs.build }}
     steps:
@@ -43,6 +46,11 @@ jobs:
             --jq 'select(.draft == false and .prerelease == false) | .tag_name')
           [[ $upstream =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           tag="$upstream-traffic"
+          app_version="${upstream#v}"
+          if [[ $upstream == v2.5.10 ]]; then
+            tag="$tag.1"
+            app_version="$app_version+traffic.1"
+          fi
           build=true
           if [[ $PUBLISH == true ]] && gh release view "$tag" --repo "$GITHUB_REPOSITORY" \
             --json isDraft --jq .isDraft | grep -Fx false; then
@@ -51,6 +59,7 @@ jobs:
           {
             echo "upstream=$upstream"
             echo "tag=$tag"
+            echo "app_version=$app_version"
             echo "publish=$PUBLISH"
             echo "build=$build"
           } >> "$GITHUB_OUTPUT"
@@ -63,6 +72,7 @@ jobs:
       HUSKY: 0
       NODE_OPTIONS: --max_old_space_size=4096
       UPSTREAM: ${{ needs.select.outputs.upstream }}
+      APP_VERSION: ${{ needs.select.outputs.app_version }}
       PUBLISH: ${{ needs.select.outputs.publish }}
       TRAFFIC_UPDATER_PUBLIC_KEY: ${{ vars.TRAFFIC_UPDATER_PUBLIC_KEY }}
     outputs:
@@ -92,6 +102,7 @@ jobs:
           $path = 'upstream/src-tauri/tauri.conf.json'
           $config = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -AsHashtable
           if ("v$($config.version)" -cne $env:UPSTREAM) { throw 'Tauri version differs from upstream tag' }
+          $config.version = $env:APP_VERSION
           $config.bundle.createUpdaterArtifacts = $env:PUBLISH -eq 'true'
           if ($env:PUBLISH -eq 'true') {
             if (!$env:TRAFFIC_UPDATER_PUBLIC_KEY) { throw 'Set TRAFFIC_UPDATER_PUBLIC_KEY in repository variables' }
@@ -117,6 +128,20 @@ jobs:
           pnpm install --frozen-lockfile
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pnpm run prebuild x86_64-pc-windows-msvc
+
+      - name: Build the Sniffnet capture component
+        working-directory: upstream
+        shell: pwsh
+        run: |
+          $sdk = Join-Path $env:RUNNER_TEMP 'npcap-sdk'
+          Invoke-WebRequest https://npcap.com/dist/npcap-sdk-1.16.zip -OutFile "$sdk.zip"
+          Expand-Archive -LiteralPath "$sdk.zip" -DestinationPath $sdk
+          $env:LIB = "$sdk/Lib/x64;$env:LIB"
+          cargo build --locked --release --target x86_64-pc-windows-msvc --manifest-path ../tools/traffic-capture/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item -LiteralPath '../tools/traffic-capture/target/x86_64-pc-windows-msvc/release/verge-traffic-capture.exe' -Destination 'src-tauri/sidecar/verge-traffic-capture-x86_64-pc-windows-msvc.exe'
+          Copy-Item -LiteralPath '../tools/traffic-capture/SNIFFNET-LICENSE.txt' -Destination 'src-tauri/resources/SNIFFNET-LICENSE.txt'
+          node ../scripts/configure-traffic-capture.mjs .
 
       - name: Build Windows installer
         working-directory: upstream
@@ -152,7 +177,7 @@ jobs:
             }
             Copy-Item -LiteralPath "$($installer.FullName).sig" -Destination "release/$asset.sig"
             @{
-              version = $version
+              version = $env:APP_VERSION
               notes = "Clash Verge Rev $env:UPSTREAM with the Traffic sidebar page."
               platforms = @{
                 'windows-x86_64' = @{
