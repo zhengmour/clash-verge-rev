@@ -1651,6 +1651,7 @@ export interface TranslationResources {
         unavailable: string
       }
       investigation: {
+        client: string
         coverage: string
         coverageHint: string
         direct: string
@@ -1659,6 +1660,7 @@ export interface TranslationResources {
         history: string
         largeFlow: string
         legacy: string
+        newDestination: string
         noFlow: string
         peaks: string
         proxy: string

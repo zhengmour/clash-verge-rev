@@ -65,7 +65,9 @@
     "noFlow": "此时段没有可展示的连接采样。",
     "largeFlow": "单条连接 ≥100 MiB",
     "spike": "超过近期中位数 3 倍",
-    "sustained": "持续 15 分钟高流量"
+    "sustained": "持续 15 分钟高流量",
+    "newDestination": "留存记录中新出现的高流量目标",
+    "client": "来源 {{address}}"
   },
   "interfaces": {
     "title": "网卡观测",

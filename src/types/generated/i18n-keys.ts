@@ -994,6 +994,8 @@ export const translationKeys = [
   'traffic.investigation.largeFlow',
   'traffic.investigation.spike',
   'traffic.investigation.sustained',
+  'traffic.investigation.newDestination',
+  'traffic.investigation.client',
   'traffic.interfaces.title',
   'traffic.interfaces.observed',
   'traffic.interfaces.scope',

@@ -218,6 +218,16 @@ export const TrafficInvestigation = ({
                       process: flow.process,
                       rule: flow.rule,
                       chain: flow.chain.join(' → '),
+                      source: flow.sourceAddress
+                        ? t('traffic.investigation.client', {
+                            address: flow.sourceAddress,
+                          })
+                        : '',
+                      outbound: t(
+                        flow.route === 'unknown'
+                          ? 'traffic.investigation.unknownRoute'
+                          : `traffic.investigation.${flow.route}`,
+                      ),
                     })
                       .filter(([, value]) => !!value)
                       .map(([field, value]) => (

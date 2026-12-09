@@ -65,7 +65,9 @@
     "noFlow": "No sampled connection could be shown for this window.",
     "largeFlow": "Connection ≥100 MiB",
     "spike": "Over 3× recent median",
-    "sustained": "High traffic for 15 minutes"
+    "sustained": "High traffic for 15 minutes",
+    "newDestination": "New high-volume destination in retained samples",
+    "client": "Client {{address}}"
   },
   "interfaces": {
     "title": "Network adapters",
