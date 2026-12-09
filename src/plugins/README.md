@@ -17,10 +17,34 @@ mihomo only reports the process name when `find-process-mode` is `always`
 (Verge: Settings → Clash Core → Find process mode). With it off, the process
 dimension shows a single "Unknown" entry.
 
+## Investigate traffic
+
+- **Investigate** uses cumulative proxy-core counters to account for bytes from
+  connections that disappear between snapshots. It displays attribution gaps,
+  the largest five-minute windows, large connections and sustained activity.
+  Existing daily totals are retained and marked as legacy when applicable.
+- **Network adapters** uses the Sniffnet packet parser to observe one selected
+  interface. Windows capture requires Npcap in WinPcap-compatible mode.
+  Link-layer bytes and proxy-core bytes are measured at different points and
+  are never added together. When the exact endpoint pair and protocol match
+  one sampled Clash connection, the page shows its Clash metadata.
+- The same view can receive **IPFIX** from a configured exporter IP. Bind to
+  loopback for local testing or to a private interface for an authorized remote
+  exporter. The collector accepts IPv4 and IPv6 byte-delta records, retains
+  the most active observed flows, and groups export records by reception time.
+  Traffic confined to a remote host requires an exporter on that host or path.
+
+The capture component records flow metadata and byte counters. The 24-hour
+investigation history is stored on this machine. Windows builds with the fork's
+updater key check the independently signed Sniffnet component channel at most
+once a day when capturing. Restart capture to use a newly downloaded component.
+The [capture workflow](../../.github/workflows/traffic-capture-release.yml)
+builds against the Sniffnet release tag without rebuilding Clash Verge.
+
 ## Install into another checkout
 
 The plugin is registered in four host files. `scripts/install-traffic-plugin.mjs`
-copies the directory, the locale files and patches those files, then regenerates
+copies the directory, locale files and capture service, patches those files, then regenerates
 the typed i18n keys:
 
 ```bash

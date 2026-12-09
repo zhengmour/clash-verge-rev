@@ -59,19 +59,22 @@
     "unattributed": "Unattributed traffic",
     "coverageHint": "Core totals include traffic from connections closed between samples. Outbound figures cover observed connections only. Traffic that bypasses the core is outside this view.",
     "legacy": "{{amount}} in this range uses the earlier connection-only totals.",
-    "peaks": "Largest 5-minute windows in the past 24 hours",
+    "peaks": "Traffic spikes and largest 5-minute windows",
     "empty": "Traffic windows appear as new activity is recorded.",
     "gap": "Capture gap",
-    "noFlow": "No sampled connection could be shown for this window."
+    "noFlow": "No sampled connection could be shown for this window.",
+    "largeFlow": "Connection ≥100 MiB",
+    "spike": "Over 3× recent median",
+    "sustained": "High traffic for 15 minutes"
   },
   "interfaces": {
     "title": "Network adapters",
     "observed": "Observed on the selected adapter",
-    "scope": "Separate from proxy-core totals. Link headers and retransmissions are included. The latest five minutes are available below.",
+    "scope": "Separate from proxy-core totals. Includes link headers and retransmissions. In each five-minute window, the largest observed flows are kept for 24 hours.",
     "adapter": "Network adapter",
     "start": "Start",
     "stop": "Stop",
-    "peaks": "Busiest seconds in the past five minutes",
+    "peaks": "Largest five-minute windows in the past 24 hours",
     "unavailable": "Adapter capture is unavailable. On Windows, install Npcap in WinPcap-compatible mode and use a Traffic build with the capture component.",
     "dropped": "Capture dropped {{count}} packet(s).",
     "direction": {
@@ -79,6 +82,13 @@
       "out": "Outbound",
       "local": "Local",
       "other": "Other"
-    }
+    },
+    "remoteObserved": "Observed from the selected exporter",
+    "remoteScope": "Counts accepted IPv4 and IPv6 IPFIX byte-delta records, grouped by receive time. Exporter sampling and UDP loss can affect coverage.",
+    "source": "Capture source",
+    "ipfix": "Remote IPFIX",
+    "bind": "Listen address and port",
+    "exporter": "Allowed exporter IP",
+    "matched": "Matching Clash connection"
   }
 }

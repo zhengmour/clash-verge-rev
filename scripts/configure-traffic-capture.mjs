@@ -27,7 +27,14 @@ await updateJson('src-tauri/tauri.windows.conf.json', (config) => {
 await updateJson('src-tauri/capabilities/desktop-windows.json', (config) => {
   const allow = new Map([
     ['shell:allow-execute', ['adapters']],
-    ['shell:allow-spawn', ['capture', { validator: '^[^\\r\\n]{1,256}$' }]],
+    [
+      'shell:allow-spawn',
+      [
+        { validator: '^(capture|ipfix)$' },
+        { validator: '^[^\\r\\n]{1,256}$' },
+        { validator: '^[0-9a-fA-F.:-]{1,64}$' },
+      ],
+    ],
   ])
   for (const [identifier, args] of allow) {
     const entry = { name: program, sidecar: true, args }
@@ -35,8 +42,10 @@ await updateJson('src-tauri/capabilities/desktop-windows.json', (config) => {
       (value) => value?.identifier === identifier,
     )
     if (permission) {
-      if (!permission.allow.some((value) => value.name === program))
-        permission.allow.push(entry)
+      permission.allow = [
+        ...permission.allow.filter((value) => value.name !== program),
+        entry,
+      ]
     } else {
       config.permissions.push({ identifier, allow: [entry] })
     }

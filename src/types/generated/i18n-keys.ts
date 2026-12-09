@@ -991,6 +991,9 @@ export const translationKeys = [
   'traffic.investigation.empty',
   'traffic.investigation.gap',
   'traffic.investigation.noFlow',
+  'traffic.investigation.largeFlow',
+  'traffic.investigation.spike',
+  'traffic.investigation.sustained',
   'traffic.interfaces.title',
   'traffic.interfaces.observed',
   'traffic.interfaces.scope',
@@ -1004,6 +1007,13 @@ export const translationKeys = [
   'traffic.interfaces.direction.out',
   'traffic.interfaces.direction.local',
   'traffic.interfaces.direction.other',
+  'traffic.interfaces.remoteObserved',
+  'traffic.interfaces.remoteScope',
+  'traffic.interfaces.source',
+  'traffic.interfaces.ipfix',
+  'traffic.interfaces.bind',
+  'traffic.interfaces.exporter',
+  'traffic.interfaces.matched',
 ] as const
 
 export type TranslationKey = (typeof translationKeys)[number]

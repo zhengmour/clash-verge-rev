@@ -1628,6 +1628,7 @@ export interface TranslationResources {
       }
       interfaces: {
         adapter: string
+        bind: string
         direction: {
           in: string
           local: string
@@ -1635,9 +1636,15 @@ export interface TranslationResources {
           out: string
         }
         dropped: string
+        exporter: string
+        ipfix: string
+        matched: string
         observed: string
         peaks: string
+        remoteObserved: string
+        remoteScope: string
         scope: string
+        source: string
         start: string
         stop: string
         title: string
@@ -1650,10 +1657,13 @@ export interface TranslationResources {
         empty: string
         gap: string
         history: string
+        largeFlow: string
         legacy: string
         noFlow: string
         peaks: string
         proxy: string
+        spike: string
+        sustained: string
         title: string
         unattributed: string
         unknownRoute: string

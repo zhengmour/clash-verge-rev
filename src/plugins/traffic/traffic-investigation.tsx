@@ -19,6 +19,7 @@ import { formatTraffic, totalOf } from './aggregate'
 import {
   addCoverage,
   emptyCoverage,
+  investigateWindows,
   unattributed,
   type CoreLedger,
 } from './core-ledger'
@@ -43,15 +44,8 @@ export const TrafficInvestigation = ({
     const row = ledger?.days[day]
     if (row) addCoverage(coverage, row)
   }
-  const windows = Object.entries(ledger?.windows ?? {})
-    .filter(([, window]) => totalOf(window) > 0 || window.gaps > 0)
-    .sort(
-      (left, right) =>
-        totalOf(right[1]) - totalOf(left[1]) ||
-        Number(right[0]) - Number(left[0]),
-    )
-    .slice(0, 8)
-  const peak = totalOf(windows[0]?.[1] ?? coverage)
+  const windows = investigateWindows(ledger?.windows ?? {}).slice(0, 8)
+  const peak = Math.max(0, ...windows.map(({ window }) => totalOf(window)))
   const detail = selected ? ledger?.windows[selected] : undefined
   const rows = [
     [t('traffic.investigation.proxy'), coverage.proxy],
@@ -126,7 +120,7 @@ export const TrafficInvestigation = ({
           </Typography>
         )}
         <Stack spacing={1} sx={{ mt: 1 }}>
-          {windows.map(([key, window]) => (
+          {windows.map(({ key, window, reasons }) => (
             <Button
               key={key}
               color="inherit"
@@ -157,6 +151,22 @@ export const TrafficInvestigation = ({
                   {formatTraffic(totalOf(window))}
                 </Typography>
               </Stack>
+              {reasons.length > 0 && (
+                <Stack
+                  direction="row"
+                  spacing={0.5}
+                  sx={{ py: 0.5, flexWrap: 'wrap' }}
+                >
+                  {reasons.map((reason) => (
+                    <Chip
+                      key={reason}
+                      color="warning"
+                      size="small"
+                      label={t(`traffic.investigation.${reason}`)}
+                    />
+                  ))}
+                </Stack>
+              )}
               <LinearProgress
                 variant="determinate"
                 value={peak > 0 ? (totalOf(window) / peak) * 100 : 0}
@@ -204,14 +214,18 @@ export const TrafficInvestigation = ({
                       {t('traffic.table.download')}{' '}
                       {formatTraffic(flow.download)}
                     </Typography>
-                    {[flow.process, flow.rule, flow.chain.join(' → ')]
-                      .filter(Boolean)
-                      .map((value, index) => (
+                    {Object.entries({
+                      process: flow.process,
+                      rule: flow.rule,
+                      chain: flow.chain.join(' → '),
+                    })
+                      .filter(([, value]) => !!value)
+                      .map(([field, value]) => (
                         <Typography
                           variant="caption"
                           color="text.secondary"
                           sx={{ display: 'block' }}
-                          key={index}
+                          key={field}
                         >
                           {value}
                         </Typography>

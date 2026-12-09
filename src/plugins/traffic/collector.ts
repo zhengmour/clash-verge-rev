@@ -4,6 +4,7 @@ import { getProxyView } from '@/services/cmds'
 
 import { applyTrafficDelta, toDayKey } from './aggregate'
 import {
+  coreCounterDelta,
   emptyLedger,
   getFlowEvidence,
   recordCoreWindow,
@@ -154,10 +155,7 @@ const processPayload = (raw: string) => {
   const dayKey = toDayKey(new Date(now))
   const previousTotals = lastTotals
   refreshOutboundTypes(now)
-  const reset =
-    !!previousTotals &&
-    (totals.upload < previousTotals.upload ||
-      totals.download < previousTotals.download)
+  const { delta: coreDelta, reset } = coreCounterDelta(previousTotals, totals)
   const nextSeen = new Map<string, SeenConnection>()
   const flows: FlowEvidence[] = []
 
@@ -189,13 +187,7 @@ const processPayload = (raw: string) => {
     flows.push(getFlowEvidence(connection, delta, outboundTypes))
   }
 
-  const delta =
-    previousTotals && !reset
-      ? {
-          upload: totals.upload - previousTotals.upload,
-          download: totals.download - previousTotals.download,
-        }
-      : { upload: 0, download: 0 }
+  const delta = coreDelta
 
   if (previousTotals) {
     const gap =

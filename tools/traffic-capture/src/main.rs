@@ -1,3 +1,6 @@
+mod ipfix;
+mod updates;
+
 use pcap::{Capture, Device, Error};
 use serde::Serialize;
 use sniffnet_packet_parser::{LinkType, ParsedPacket};
@@ -7,6 +10,8 @@ use std::{
     net::IpAddr,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 const MAX_FLOWS: usize = 4096;
 const DISPLAY_FLOWS: usize = 25;
@@ -25,6 +30,8 @@ struct FlowKey {
     destination_port: Option<u16>,
     protocol: String,
     direction: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    exporter: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -36,20 +43,21 @@ struct Flow {
 
 #[derive(Serialize)]
 struct Sample {
+    sniffnet_version: &'static str,
     timestamp: u64,
     bytes: u64,
     dropped_packets: Option<u32>,
     flows: Vec<Flow>,
 }
 
-fn write_json(output: &mut impl Write, message: &impl Serialize) -> anyhowless::Result<()> {
+fn write_json(output: &mut impl Write, message: &impl Serialize) -> Result<()> {
     serde_json::to_writer(&mut *output, message)?;
     writeln!(output)?;
     output.flush()?;
     Ok(())
 }
 
-fn capture(adapter: &str, output: &mut impl Write) -> anyhowless::Result<()> {
+fn capture(adapter: &str, output: &mut impl Write) -> Result<()> {
     let device = Device::list()?
         .into_iter()
         .find(|device| device.name == adapter)
@@ -91,6 +99,7 @@ fn capture(adapter: &str, output: &mut impl Write) -> anyhowless::Result<()> {
                         destination_port: header.transport_info.dst_port,
                         protocol: format!("{:?}", header.transport_info.protocol),
                         direction,
+                        exporter: None,
                     };
                     if flows.len() < MAX_FLOWS || flows.contains_key(&key) {
                         let count = flows.entry(key).or_default();
@@ -110,7 +119,8 @@ fn capture(adapter: &str, output: &mut impl Write) -> anyhowless::Result<()> {
             largest.truncate(DISPLAY_FLOWS);
             let dropped = capture.stats().ok().map(|stats| stats.dropped);
             let sample = Sample {
-                timestamp: SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis().try_into()?,
+                sniffnet_version: updates::SNIFFNET_VERSION,
+                timestamp: now_millis()?,
                 bytes: total,
                 dropped_packets: dropped.zip(last_dropped).map(|(now, last)| now.saturating_sub(last)),
                 flows: largest,
@@ -123,12 +133,16 @@ fn capture(adapter: &str, output: &mut impl Write) -> anyhowless::Result<()> {
     }
 }
 
-mod anyhowless {
-    pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+fn now_millis() -> Result<u64> {
+    Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis().try_into()?)
 }
 
-fn main() -> anyhowless::Result<()> {
+fn main() -> Result<()> {
     let arguments: Vec<_> = std::env::args().skip(1).collect();
+    updates::watch_parent();
+    if let Some(result) = updates::run_cached(&arguments) {
+        return result;
+    }
     let mut output = BufWriter::new(io::stdout().lock());
     match arguments.as_slice() {
         [command] if command == "adapters" => {
@@ -141,7 +155,8 @@ fn main() -> anyhowless::Result<()> {
                 .collect();
             write_json(&mut output, &adapters)
         }
-        [command, adapter] if command == "capture" => capture(adapter, &mut output),
-        _ => Err("Usage: verge-traffic-capture adapters | capture <adapter>".into()),
+        [command, adapter, extra] if command == "capture" && extra == "-" => capture(adapter, &mut output),
+        [command, bind, exporter] if command == "ipfix" => ipfix::collect(bind, exporter, &mut output),
+        _ => Err("Usage: verge-traffic-capture adapters | capture <adapter> - | ipfix <bind> <exporter-ip>".into()),
     }
 }

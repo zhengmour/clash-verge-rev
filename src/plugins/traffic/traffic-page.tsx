@@ -29,10 +29,11 @@ import {
   totalOf,
 } from './aggregate'
 import { clearTrafficStats, startTrafficCollector } from './collector'
+import { clearCaptureHistory } from './interface-capture'
 import { TrafficDailyChart } from './traffic-daily-chart'
-import { TrafficRankList } from './traffic-rank-list'
 import { TrafficInterfaces } from './traffic-interfaces'
 import { TrafficInvestigation } from './traffic-investigation'
+import { TrafficRankList } from './traffic-rank-list'
 import { TrafficSummary } from './traffic-summary'
 import { trafficDimensions, type TrafficDimension } from './types'
 import { useTrafficSnapshot } from './use-traffic-snapshot'
@@ -63,7 +64,10 @@ const TrafficPage = () => {
   }, [])
 
   const todayKey = toDayKey()
-  const dayKeys = useMemo(() => recentDayKeys(RANGE_DAYS[range]), [range])
+  const dayKeys = useMemo(
+    () => recentDayKeys(RANGE_DAYS[range], new Date(`${todayKey}T12:00:00`)),
+    [range, todayKey],
+  )
 
   const entries = useMemo(
     () => collectRankedEntries(snapshot.store, dimension, dayKeys),
@@ -98,6 +102,7 @@ const TrafficPage = () => {
 
   const handleClear = () => {
     clearTrafficStats()
+    clearCaptureHistory()
     setClearOpen(false)
   }
 
@@ -167,7 +172,7 @@ const TrafficPage = () => {
             )}
           />
         ) : view === 'interfaces' ? (
-          <TrafficInterfaces />
+          <TrafficInterfaces ledger={snapshot.store.core} />
         ) : (
           <>
             <TrafficSummary

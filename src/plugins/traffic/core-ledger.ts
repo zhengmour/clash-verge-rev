@@ -1,10 +1,15 @@
 import type { TrafficAmount } from './types'
 
-export type CoreRoute = 'proxy' | 'direct' | 'unknown'
+type CoreRoute = 'proxy' | 'direct' | 'unknown'
 
 export interface FlowEvidence extends TrafficAmount {
   id: string
   endpoint: string
+  sourceAddress?: string
+  sourcePort?: number
+  destinationAddress?: string
+  destinationPort?: number
+  network?: string
   process: string
   rule: string
   chain: string[]
@@ -92,6 +97,11 @@ export const getFlowEvidence = (
       metadata?.remoteDestination ||
       ''
     ).slice(0, 255),
+    sourceAddress: metadata?.sourceIP,
+    sourcePort: Number(metadata?.sourcePort) || undefined,
+    destinationAddress: metadata?.destinationIP,
+    destinationPort: Number(metadata?.destinationPort) || undefined,
+    network: metadata?.network,
     process: (metadata?.process || metadata?.processPath || '').slice(0, 255),
     rule: [connection.rule, connection.rulePayload]
       .filter(Boolean)
@@ -158,4 +168,72 @@ export const recordCoreWindow = (
     .sort((left, right) => bytes(right) - bytes(left))
     .slice(0, TOP_FLOWS)
   pruneWindows(ledger, now)
+}
+
+export const coreCounterDelta = (
+  previous: TrafficAmount | undefined,
+  next: TrafficAmount,
+) => {
+  const reset =
+    previous !== undefined &&
+    (next.upload < previous.upload || next.download < previous.download)
+  return {
+    reset,
+    delta:
+      previous && !reset
+        ? {
+            upload: next.upload - previous.upload,
+            download: next.download - previous.download,
+          }
+        : { upload: 0, download: 0 },
+  }
+}
+
+type Finding = 'largeFlow' | 'spike' | 'sustained'
+const MIB = 1024 * 1024
+
+export const investigateWindows = (windows: Record<string, TrafficWindow>) => {
+  const inTime = Object.entries(windows).sort(
+    (a, b) => Number(a[0]) - Number(b[0]),
+  )
+  return inTime
+    .map(([key, window], index) => {
+      const reasons: Finding[] = []
+      if (!window.gaps) {
+        const earlier = inTime.slice(Math.max(0, index - 24), index)
+        const baseline = earlier
+          .filter(([, previous]) => !previous.gaps)
+          .map(([, previous]) => bytes(previous))
+          .sort((a, b) => a - b)
+        const median = baseline[Math.floor(baseline.length / 2)] ?? 0
+        if (window.flows.some((flow) => bytes(flow) >= 100 * MIB))
+          reasons.push('largeFlow')
+        if (
+          baseline.length >= 6 &&
+          bytes(window) >= 32 * MIB &&
+          bytes(window) > 3 * median
+        )
+          reasons.push('spike')
+        const preceding = earlier.slice(-2)
+        if (
+          bytes(window) >= 64 * MIB &&
+          preceding.length === 2 &&
+          preceding.every(
+            ([time, previous], position) =>
+              !previous.gaps &&
+              Number(key) - Number(time) === (2 - position) * FIVE_MINUTES &&
+              bytes(previous) >= 64 * MIB,
+          )
+        )
+          reasons.push('sustained')
+      }
+      return { key, window, reasons }
+    })
+    .filter(({ window }) => bytes(window) > 0 || window.gaps > 0)
+    .sort(
+      (a, b) =>
+        Number(b.reasons.length > 0) - Number(a.reasons.length > 0) ||
+        bytes(b.window) - bytes(a.window) ||
+        Number(b.key) - Number(a.key),
+    )
 }

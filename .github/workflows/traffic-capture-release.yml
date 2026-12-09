@@ -1,0 +1,149 @@
+name: Sniffnet Capture Stable Release
+
+on:
+  schedule:
+    - cron: '47 6 * * *'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish to the Sniffnet capture update channel
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - .github/workflows/traffic-capture-release.yml
+      - tools/traffic-capture/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: traffic-capture-stable
+  cancel-in-progress: false
+
+jobs:
+  select:
+    if: github.repository == 'zhengmour/clash-verge-rev'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
+      build: ${{ steps.version.outputs.build }}
+    steps:
+      - name: Select the stable Sniffnet release
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH: ${{ github.ref == 'refs/heads/dev' && (github.event_name == 'schedule' || inputs.publish) }}
+        run: |
+          tag=$(gh api repos/GyulyVGC/sniffnet/releases/latest \
+            --jq 'select(.draft == false and .prerelease == false) | .tag_name')
+          [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          build=true
+          if [[ $PUBLISH == true ]] &&
+            gh release view traffic-capture-updater --repo "$GITHUB_REPOSITORY" --json body --jq .body | grep -Fx "Sniffnet $tag"; then
+            build=false
+          fi
+          {
+            echo "tag=$tag"
+            echo "version=${tag#v}"
+            echo "publish=$PUBLISH"
+            echo "build=$build"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: select
+    if: needs.select.outputs.build == 'true'
+    runs-on: windows-latest
+    env:
+      SNIFFNET_UPSTREAM_VERSION: ${{ needs.select.outputs.version }}
+      TRAFFIC_UPDATER_PUBLIC_KEY: ${{ vars.TRAFFIC_UPDATER_PUBLIC_KEY }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: GyulyVGC/sniffnet
+          ref: refs/tags/${{ needs.select.outputs.tag }}
+          path: sniffnet
+          persist-credentials: false
+      - name: Build against the selected Sniffnet source
+        shell: pwsh
+        run: |
+          $manifest = 'tools/traffic-capture/Cargo.toml'
+          $dependencies = Get-Content -LiteralPath $manifest -Raw
+          $parser = '../../sniffnet/lib/sniffnet-packet-parser'
+          if (!(Test-Path 'sniffnet/lib/sniffnet-packet-parser/Cargo.toml')) { throw 'Sniffnet packet parser moved' }
+          $dependencies = $dependencies -replace '(?m)^sniffnet-packet-parser = .*$', "sniffnet-packet-parser = { path = `"$parser`" }"
+          $dependencies | Set-Content -LiteralPath $manifest -Encoding utf8
+
+          $sdk = Join-Path $env:RUNNER_TEMP 'npcap-sdk'
+          Invoke-WebRequest https://npcap.com/dist/npcap-sdk-1.16.zip -OutFile "$sdk.zip"
+          Expand-Archive -LiteralPath "$sdk.zip" -DestinationPath $sdk
+          $env:LIB = "$sdk/Lib/x64;$env:LIB"
+          rustup target add x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --release --target x86_64-pc-windows-msvc --manifest-path $manifest
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sniffnet-capture-windows-x64
+          path: tools/traffic-capture/target/x86_64-pc-windows-msvc/release/verge-traffic-capture.exe
+          if-no-files-found: error
+
+  publish:
+    needs: [select, build]
+    if: needs.select.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      UPSTREAM_TAG: ${{ needs.select.outputs.tag }}
+      VERSION: ${{ needs.select.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: sniffnet-capture-windows-x64
+          path: capture
+
+      - name: Prepare the component manifest
+        run: |
+          tag="traffic-capture-$UPSTREAM_TAG"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft | grep -Fx false; then
+            # Use the released bytes when resuming a partial publication.
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern verge-traffic-capture.exe --dir capture --clobber
+          fi
+          digest=$(sha256sum capture/verge-traffic-capture.exe | cut -d ' ' -f 1)
+          jq -cn --arg version "$VERSION" --arg sha256 "$digest" \
+            '{component:"verge-traffic-capture-windows-x64",$version,$sha256}' > capture-manifest.json
+
+      - name: Sign the component manifest
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TRAFFIC_UPDATER_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TRAFFIC_UPDATER_KEY_PASSWORD }}
+        run: |
+          npm exec --yes --package @tauri-apps/cli@2.12.3 -- tauri signer sign capture-manifest.json
+          jq -cn --arg payload "$(base64 -w0 capture-manifest.json)" --rawfile signature capture-manifest.json.sig \
+            '{$payload,$signature}' > capture-update.json
+
+      - name: Publish the capture binary and signed manifest
+        run: |
+          tag="traffic-capture-$UPSTREAM_TAG"
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft | grep -Fx false; then
+            if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null; then
+              gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease --latest=false \
+                --title "Traffic capture for Sniffnet $UPSTREAM_TAG" --notes "Windows x64 capture component built from GyulyVGC/sniffnet@$UPSTREAM_TAG. See #3."
+            fi
+            gh release upload "$tag" capture/verge-traffic-capture.exe --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
+          fi
+          if gh release view traffic-capture-updater --repo "$GITHUB_REPOSITORY" >/dev/null; then
+            gh release upload traffic-capture-updater capture-update.json --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit traffic-capture-updater --repo "$GITHUB_REPOSITORY" --notes "Sniffnet $UPSTREAM_TAG"
+          else
+            gh release create traffic-capture-updater capture-update.json --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" --prerelease --latest=false --title 'Sniffnet capture update channel' --notes "Sniffnet $UPSTREAM_TAG"
+          fi

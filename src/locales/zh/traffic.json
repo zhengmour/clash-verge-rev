@@ -59,19 +59,22 @@
     "unattributed": "未归因流量",
     "coverageHint": "内核总量包含两次采样之间关闭的连接。出站分类仅覆盖已观测连接。绕过内核的流量不在此视图中。",
     "legacy": "此范围内有 {{amount}} 采用旧版的连接快照统计口径。",
-    "peaks": "过去 24 小时流量最大的 5 分钟时段",
+    "peaks": "流量异常与高流量时段",
     "empty": "记录到新流量后，这里会显示时段。",
     "gap": "采集间断",
-    "noFlow": "此时段没有可展示的连接采样。"
+    "noFlow": "此时段没有可展示的连接采样。",
+    "largeFlow": "单条连接 ≥100 MiB",
+    "spike": "超过近期中位数 3 倍",
+    "sustained": "持续 15 分钟高流量"
   },
   "interfaces": {
     "title": "网卡观测",
     "observed": "选定网卡上的流量",
-    "scope": "与代理内核总量独立统计。包含链路头和重传，下方可查看最近五分钟。",
+    "scope": "与代理内核总量独立统计，包含链路头和重传。保留最近 24 小时每个五分钟时段的大流量记录。",
     "adapter": "网卡",
     "start": "开始",
     "stop": "停止",
-    "peaks": "最近五分钟内的高流量秒段",
+    "peaks": "过去 24 小时流量最大的五分钟时段",
     "unavailable": "网卡采集不可用。Windows 上需要兼容 WinPcap 模式的 Npcap，以及包含采集组件的 Traffic 安装包。",
     "dropped": "采集丢失 {{count}} 个数据包。",
     "direction": {
@@ -79,6 +82,13 @@
       "out": "传出",
       "local": "本机",
       "other": "其他"
-    }
+    },
+    "remoteObserved": "选定导出端提供的流量",
+    "remoteScope": "按到达时间汇总收到的 IPv4 和 IPv6 IPFIX 字节增量。导出端采样和 UDP 丢包会影响覆盖范围。",
+    "source": "流量来源",
+    "ipfix": "远端 IPFIX",
+    "bind": "监听地址和端口",
+    "exporter": "允许的导出端 IP",
+    "matched": "匹配到 Clash 连接"
   }
 }
